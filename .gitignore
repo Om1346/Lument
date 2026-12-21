@@ -1,0 +1,5 @@
+# Claude Code skills installed locally (large, third-party)
+.claude/skills/
+.claude/agents/impeccable-*.md
+node_modules/
+dist/
