@@ -196,6 +196,10 @@ function startMotion() {
 
       // Initial states
       gsap.set('.camera', { x: 0, y: 0, scale: 1 });
+      // While the camera sits at scale 1, the template is its own small GPU layer, so the first
+      // scroll only moves pixels instead of repainting the whole screen every frame.
+      // Dropped again when the camera starts to zoom (see B), where a fixed-scale layer is the problem.
+      gsap.set('.tpl', { willChange: 'transform' });
       // While only the template is on screen, the storefront isn't drawn at all.
       gsap.set('.facade', { display: 'none' });
       gsap.set('.scene--inside', { autoAlpha: 0 });
@@ -225,6 +229,7 @@ function startMotion() {
       // B — pull back. The website becomes the lit shop window of the Mumbai studio.
       master
         .set('.facade', { display: 'block' }, tB)
+        .set('.tpl', { willChange: 'auto' }, tB)
         .to('.camera', { ...geo.fit, duration: B, ease: 'power2.inOut' }, tB)
         .to('.frame', { autoAlpha: 1, duration: B * 0.15 }, tB)
         .to('.rail', { autoAlpha: 1, duration: B * 0.25 }, tB + B * 0.7)
@@ -285,6 +290,16 @@ function startMotion() {
       master.to('.curtain', { scaleX: 0.06, duration: q * 0.6 * G, ease: 'power1.inOut' }, tG + (lastP - q * 0.7) * G);
 
       master.to({}, { duration: TAIL }, tG + G);
+      geo.insideFrom = tF;
+      geo.insideTo = total;
+      // Chapters of the film, for the ?perf frame meter.
+      geo.phases = [
+        ['Template', 0],
+        ['Pull back', tB],
+        ['Storefront', tC],
+        ['Door', tE],
+        ['Shop floor', tF],
+      ];
 
       /* -------- the counter: a receipt prints as you scroll */
       gsap.fromTo(
@@ -374,11 +389,52 @@ function startMotion() {
   let pendants = $$('.pendant');
   let lastSway = 0;
   gsap.ticker.add(() => {
+    // Only while the shop floor is on screen; elsewhere these writes are wasted style work.
+    const t = master.time();
+    if (t < geo.insideFrom || t >= geo.insideTo) return;
     const target = gsap.utils.clamp(-10, 10, -lenis.velocity * 0.35);
     if (Math.abs(target - lastSway) < 0.05) return;
     lastSway += (target - lastSway) * 0.12;
     for (const p of pendants) p.style.transform = `rotate(${lastSway}deg)`;
   });
+
+  /* ---------------- ?perf: on-device frame meter (not downloaded otherwise) */
+  if (new URLSearchParams(location.search).has('perf')) {
+    let scrollingUntil = 0;
+    lenis.on('scroll', () => {
+      scrollingUntil = performance.now() + 150;
+    });
+    const getPhase = () => {
+      const st = master.scrollTrigger;
+      const y = lenis.scroll;
+      if (y > st.end) {
+        return y >= $('#visit').getBoundingClientRect().top + y - geo.H * 0.5 ? 'Visit' : 'Counter';
+      }
+      const t = master.time();
+      let name = geo.phases[0][0];
+      for (const [n, start] of geo.phases) if (t >= start) name = n;
+      return name;
+    };
+    import('./perf.js').then(({ startPerf }) =>
+      startPerf({ getPhase, isScrolling: () => performance.now() < scrollingUntil }),
+    );
+  }
+
+  /* ---------------- decode photos ahead of time */
+  // The shop-floor photos sit in a hidden scene, so the browser would decode all five at the
+  // moment you step through the door. Decode them while the page is idle instead.
+  const predecode = async () => {
+    for (const img of $$('.stage img')) {
+      try {
+        await img.decode();
+      } catch {
+        /* not loaded yet or failed: it decodes on first paint as usual */
+      }
+    }
+  };
+  const whenIdle = window.requestIdleCallback || ((fn) => setTimeout(fn, 400));
+  if (document.readyState === 'complete') whenIdle(predecode);
+  else window.addEventListener('load', () => whenIdle(predecode), { once: true });
 
   /* ---------------- navigation: links jump to moments in the film */
   document.addEventListener('click', (e) => {

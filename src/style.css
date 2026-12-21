@@ -1349,6 +1349,11 @@ p {
   transform-origin: 50% 0;
 }
 
+/* Each lamp swings as its own small layer, so its soft glow is drawn once, not every frame. */
+.motion .pendant {
+  will-change: transform;
+}
+
 .pendant::after {
   content: '';
   position: absolute;
